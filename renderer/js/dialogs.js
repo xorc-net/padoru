@@ -301,7 +301,7 @@ function renderAbout() {
         <img class="about-icon" src="icon.png" alt="" />
         <div>
           <div class="about-name">Padoru</div>
-          <div>Version 1.0</div>
+          <div>Version 1.1</div>
           <div class="about-copy">${t("aboutBody")}</div>
           <div class="about-copy">Copyright © Padoru. MIT License.</div>
         </div>
@@ -674,6 +674,34 @@ function renderGist(init) {
   focusDefault();
 }
 
+function renderSettings(init) {
+  root().innerHTML = `<div class="dlg settings-dlg">
+    <div class="body">
+      <label class="inline"><input type="checkbox" id="new-window"${!init || init.newWindow !== false ? " checked" : ""} /> ${escapeHtml(t("newWindow"))}</label>
+      <label class="inline"><input type="checkbox" id="auto-sync-new"${init && init.autoSyncNewDocs ? " checked" : ""} /> ${escapeHtml(t("autoSyncNewDocs"))}</label>
+      <div class="settings-actions">
+        <button id="settings-default">${escapeHtml(t("defaultSettings"))}</button>
+        <button id="settings-classic">${escapeHtml(t("classicSettings"))}</button>
+      </div>
+      <div class="settings-actions">
+        <button id="settings-sync">${escapeHtml(init && init.signedIn ? `${t("signOut")} (${init.login || ""})` : t("signIn"))}</button>
+      </div>
+      <div class="btns"><button id="settings-ok" class="default">OK</button><button id="settings-cancel">${t("cancel")}</button></div>
+    </div>
+  </div>`;
+  dismissFn = () => finish(null);
+  root().querySelector("#settings-cancel").onclick = () => finish(null);
+  root().querySelector("#settings-ok").onclick = () => finish({
+    autoSyncNewDocs: !!root().querySelector("#auto-sync-new").checked,
+    newWindow: !!root().querySelector("#new-window").checked,
+  });
+  root().querySelector("#settings-default").onclick = () => finish({ action: "defaultSettings" });
+  root().querySelector("#settings-classic").onclick = () => finish({ action: "classicSettings" });
+  root().querySelector("#settings-sync").onclick = () => finish({ action: "signIn" });
+  document.title = "Settings";
+  focusDefault();
+}
+
 export function mountDialog(init) {
   const kind = (init && init.kind) || "message";
   if (kind === "find") return renderFind(init);
@@ -684,6 +712,7 @@ export function mountDialog(init) {
   if (kind === "file") return renderFile(init);
   if (kind === "pat") return renderPat();
   if (kind === "gist") return renderGist(init);
+  if (kind === "settings") return renderSettings(init);
   return renderMessage(init);
 }
 

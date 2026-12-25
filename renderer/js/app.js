@@ -12,6 +12,7 @@ import {
   openFileDialog,
   openPatDialog,
   openGistPicker,
+  openSettings,
   dismissOverlay,
   dialogsBlocking,
 } from "./dialog-client.js";
@@ -48,12 +49,14 @@ const state = {
   darkMode: true,
   highlightLine: true,
   highlightSymbols: true,
-  gistSync: false,
+  autoSyncNewDocs: false,
+  newWindow: true,
   syncFile: false,
   signedIn: false,
   login: "",
   gistUid: null,
   lastSynced: 0,
+  lastSyncError: false,
   font: { ...DEFAULT_FONT },
   lastFind: { query: "", matchCase: false, dir: "down" },
   large: false,
@@ -70,9 +73,17 @@ function title() {
   return `${state.dirty ? "*" : ""}${state.fileName} - Padoru`;
 }
 
+let statusPeek = false;
+let syncHideTimer = null;
+let remoteBusy = 0;
+
+function statusVisible() {
+  return !!(state.statusBar || state.large || statusPeek);
+}
+
 function applyChrome() {
   document.documentElement.setAttribute("data-theme", state.darkMode ? "dark" : "light");
-  const showStatus = state.statusBar || state.large;
+  const showStatus = statusVisible();
   document.body.classList.toggle("status-on", showStatus);
   document.getElementById("status").classList.toggle("hidden", !showStatus);
   const mode = document.getElementById("status-mode");
@@ -80,6 +91,115 @@ function applyChrome() {
   mode.classList.toggle("hidden", !state.large);
   api.setNativeTheme(state.darkMode ? "dark" : "light");
   api.setTitle(title());
+  updateCloudIcon();
+}
+
+let syncPending = false;
+let pushChain = Promise.resolve();
+
+function updateCloudIcon() {
+  const el = document.getElementById("status-cloud");
+  if (!el) return;
+  el.classList.toggle("hidden", !state.syncFile);
+  el.classList.toggle("good", false);
+  el.classList.toggle("error", false);
+  if (!state.syncFile) {
+    el.removeAttribute("title");
+    return;
+  }
+  if (state.lastSyncError) {
+    el.classList.add("error");
+    el.title = "Remote sync error";
+    return;
+  }
+  if (state.dirty || syncPending || !state.lastSynced) {
+    el.title = "Not synced";
+    return;
+  }
+  el.classList.add("good");
+  el.title = "Synced";
+}
+
+function setSyncStatus(info) {
+  const wrap = document.getElementById("status-sync");
+  const fill = document.getElementById("status-bar-fill");
+  const text = document.getElementById("status-sync-text");
+  wrap.classList.remove("hidden");
+  wrap.classList.toggle("error", !!info.error);
+  wrap.classList.toggle("indeterminate", !!info.indeterminate && !info.error);
+  const total = Number(info.total) || 0;
+  const current = Number(info.current) || 0;
+  fill.style.width = info.error ? "0" : total ? `${Math.max(0, Math.min(100, Math.round((current / total) * 100)))}%` : info.indeterminate ? "40%" : "100%";
+  text.textContent = info.text || "";
+}
+
+function clearSyncStatus() {
+  const wrap = document.getElementById("status-sync");
+  wrap.classList.add("hidden");
+  wrap.classList.remove("error", "indeterminate");
+  document.getElementById("status-bar-fill").style.width = "0";
+  document.getElementById("status-sync-text").textContent = "";
+}
+
+function beginRemoteStatus(text) {
+  if (syncHideTimer) {
+    clearTimeout(syncHideTimer);
+    syncHideTimer = null;
+  }
+  remoteBusy += 1;
+  if (!state.statusBar && !state.large) statusPeek = true;
+  applyChrome();
+  setSyncStatus({ text: text || "Contacting remote...", indeterminate: true });
+}
+
+function finishRemoteStatus(result) {
+  remoteBusy = Math.max(0, remoteBusy - 1);
+  if (result && result.error) {
+    statusPeek = false;
+    if (!state.statusBar) {
+      state.statusBar = true;
+      persist({ statusBar: true });
+    }
+    applyChrome();
+    const prefix = t("syncError");
+    const text = String(result.error || "");
+    setSyncStatus({ text: text.startsWith(prefix) ? text : prefix + text, error: true });
+    menus.render();
+    return;
+  }
+  if (remoteBusy) return;
+  setSyncStatus({ text: (result && result.text) || t("syncDone"), current: 1, total: 1 });
+  syncHideTimer = setTimeout(() => {
+    syncHideTimer = null;
+    if (remoteBusy) return;
+    clearSyncStatus();
+    statusPeek = false;
+    applyChrome();
+  }, 1000);
+}
+
+async function runRemote(label, fn) {
+  beginRemoteStatus(label);
+  try {
+    const result = await fn();
+    finishRemoteStatus({ ok: true });
+    return result;
+  } catch (err) {
+    finishRemoteStatus({ error: errText(err) });
+    throw err;
+  }
+}
+
+function selectedStatusText() {
+  const el = document.getElementById("status-sync-text");
+  const sel = window.getSelection();
+  if (!el || !sel || sel.isCollapsed) return "";
+  if (!el.contains(sel.anchorNode) && !el.contains(sel.focusNode)) return "";
+  return String(sel);
+}
+
+function defaultDocSync() {
+  return !!state.autoSyncNewDocs;
 }
 
 function menuState() {
@@ -110,7 +230,8 @@ async function persist(patch) {
     darkMode: state.darkMode,
     highlightLine: state.highlightLine,
     highlightSymbols: state.highlightSymbols,
-    gistSync: state.gistSync,
+    autoSyncNewDocs: state.autoSyncNewDocs,
+    newWindow: state.newWindow,
     fontFamily: state.font.fontFamily,
     fontStyle: state.font.fontStyle,
     fontSize: state.font.fontSize,
@@ -127,6 +248,7 @@ async function persistFileFlags() {
     syncFile: !!state.syncFile,
     gistUid: state.gistUid,
     lastSynced: state.lastSynced || 0,
+    lastSyncError: !!state.lastSyncError,
   };
   await persist({});
 }
@@ -164,7 +286,8 @@ async function applyDefaultSettings() {
   state.darkMode = true;
   state.highlightLine = true;
   state.highlightSymbols = true;
-  state.gistSync = false;
+  state.autoSyncNewDocs = false;
+  state.newWindow = true;
   state.font = { ...DEFAULT_FONT };
   state.dialogSort = { column: "name", dir: "asc" };
   restoreWrapForFile(state.large);
@@ -212,9 +335,9 @@ function restoreWrapForFile(large) {
 }
 
 async function maybeRemoteNewer(filePath, mtimeMs) {
-  if (!state.gistSync || !state.signedIn || !state.gistUid) return;
+  if (!state.syncFile || !state.signedIn || !state.gistUid) return;
   try {
-    const info = await api.gistRemoteInfo(state.gistUid);
+    const info = await runRemote("Checking remote copy...", () => api.gistRemoteInfo(state.gistUid));
     if (!info || !info.updated) return;
     const remote = Date.parse(info.updated);
     if (remote > (mtimeMs || 0) + 1000 && remote > (state.lastSynced || 0) + 1000) {
@@ -227,14 +350,19 @@ async function maybeRemoteNewer(filePath, mtimeMs) {
         ],
       });
       if (ans === "gist") {
-        const pulled = await api.gistPull(state.gistUid);
+        const pulled = await runRemote("Downloading remote copy...", () => api.gistPull(state.gistUid));
         await setEditorText(pulled.text || "");
         editor.markClean();
         state.dirty = false;
+        state.lastSynced = Date.now();
+        state.lastSyncError = false;
+        await persistFileFlags();
       }
     }
   } catch {
-    /* ignore network errors on open */
+    state.lastSyncError = true;
+    updateCloudIcon();
+    persistFileFlags();
   }
 }
 
@@ -343,9 +471,10 @@ async function loadPath(filePath, encoding) {
     editor.state.large = state.large;
     applyChrome();
     const flags = (state.fileSync && state.fileSync[meta.path]) || {};
-    state.syncFile = !!flags.syncFile;
+    state.syncFile = Object.prototype.hasOwnProperty.call(flags, "syncFile") ? !!flags.syncFile : false;
     state.gistUid = flags.gistUid || null;
     state.lastSynced = flags.lastSynced || 0;
+    state.lastSyncError = !!flags.lastSyncError;
     if (meta.large) {
       editor.setDoc("");
       editor.setEditable(false);
@@ -385,7 +514,7 @@ async function loadPath(filePath, encoding) {
     updateStatus();
     menus.render();
     await rememberRecent(meta.path);
-    await maybeRemoteNewer(meta.path, meta.mtimeMs);
+    maybeRemoteNewer(meta.path, meta.mtimeMs);
   } catch (e) {
     await messageBox({ title: t("app"), text: errText(e), buttons: [{ id: "ok", label: "OK", default: true }] });
   } finally {
@@ -394,14 +523,19 @@ async function loadPath(filePath, encoding) {
 }
 
 async function newFile() {
+  if (state.newWindow) {
+    await api.newWindow();
+    return;
+  }
   if (!(await confirmDirty())) return;
   state.filePath = null;
   state.fileName = t("untitled");
   state.encoding = defaultEncoding();
   state.eol = defaultEol();
-  state.syncFile = false;
+  state.syncFile = defaultDocSync();
   state.gistUid = null;
   state.lastSynced = 0;
+  state.lastSyncError = false;
   state.large = false;
   editor.state.large = false;
   editor.setDoc("");
@@ -486,40 +620,68 @@ async function save(saveAs) {
   api.setDirty(false);
   applyChrome();
   menus.render();
-  if (state.gistSync && state.syncFile && state.signedIn) {
-    await pushGist();
-  }
+  if (state.syncFile && state.signedIn) scheduleDocSync();
   await persistFileFlags();
   await rememberRecent(dest);
   return true;
 }
 
-async function pushGist() {
-  const text = withEol(await collectText());
-  if (BufferByteLength(text) > 900 * 1024) {
-    const ok = await messageBox({
-      title: t("app"),
-      text: t("gistSlow"),
-      buttons: [
-        { id: "ok", label: "OK", default: true },
-        { id: "cancel", label: t("cancel") },
-      ],
-    });
-    if (ok !== "ok") return;
+function scheduleDocSync() {
+  if (!state.syncFile || !state.signedIn) {
+    updateCloudIcon();
+    return;
   }
+  syncPending = true;
+  updateCloudIcon();
+  pushChain = pushChain.then(() => pushGist()).catch(() => {});
+}
+
+async function pushGist() {
+  if (!state.syncFile || !state.signedIn) {
+    syncPending = false;
+    updateCloudIcon();
+    return;
+  }
+  const text = withEol(await collectText());
+  const fileName = state.fileName;
+  const uid = state.gistUid;
+  const localKey = state.filePath || state.gistUid;
   try {
-    const res = await api.gistPush({
+    const res = await runRemote(`Uploading ${fileName}...`, () => api.gistPush({
       text,
-      fileName: state.fileName,
-      uid: state.gistUid,
-      localKey: state.filePath || state.gistUid,
-    });
+      fileName,
+      uid,
+      localKey,
+    }));
     state.gistUid = res.uid;
     state.lastSynced = Date.now();
+    state.lastSyncError = false;
     await persistFileFlags();
-  } catch (err) {
-    await messageBox({ title: t("app"), text: errText(err), buttons: [{ id: "ok", label: "OK", default: true }] });
+  } catch {
+    state.lastSyncError = true;
+    await persistFileFlags();
+  } finally {
+    syncPending = false;
+    updateCloudIcon();
   }
+}
+
+async function setDocSync(on) {
+  if (on) {
+    if (!state.signedIn) return;
+    state.syncFile = true;
+    await persistFileFlags();
+    menus.render();
+    if (state.filePath) await save(false);
+    else if (state.gistUid) scheduleDocSync();
+    else updateCloudIcon();
+    return;
+  }
+  state.syncFile = false;
+  state.lastSyncError = false;
+  await persistFileFlags();
+  menus.render();
+  updateCloudIcon();
 }
 
 function BufferByteLength(text) {
@@ -757,26 +919,24 @@ async function run(cmd) {
       editor.setSymbolHighlight(state.highlightSymbols);
       menus.render();
       return;
-    case "defaultSettings":
-      return applyDefaultSettings();
-    case "classicSettings":
-      return applyClassicSettings();
     case "gistSync":
-      await persist({ gistSync: !state.gistSync });
-      if (state.gistSync) {
-        const gh = await api.githubStatus({ network: true });
-        state.signedIn = !!gh.signedIn;
-        state.login = gh.login || "";
-      }
+      await setDocSync(!state.syncFile);
+      return;
+    case "settings": {
+      const next = await openSettings({
+        autoSyncNewDocs: state.autoSyncNewDocs,
+        newWindow: state.newWindow,
+        signedIn: state.signedIn,
+        login: state.login,
+      });
+      if (!next) return;
+      if (next.action === "defaultSettings") return applyDefaultSettings();
+      if (next.action === "classicSettings") return applyClassicSettings();
+      if (next.action === "signIn") return run("signIn");
+      await persist({ autoSyncNewDocs: !!next.autoSyncNewDocs, newWindow: !!next.newWindow });
       menus.render();
       return;
-    case "syncFile":
-      if (!state.filePath || !state.signedIn || !state.gistSync) return;
-      state.syncFile = !state.syncFile;
-      await persistFileFlags();
-      menus.render();
-      if (state.syncFile) await save(false);
-      return;
+    }
     case "signIn":
       if (state.signedIn) {
         await api.githubSignOut();
@@ -789,37 +949,39 @@ async function run(cmd) {
         const token = await openPatDialog();
         if (!token) return;
         try {
-          const res = await api.githubSignIn(token);
+          const res = await runRemote("Signing in to GitHub...", () => api.githubSignIn(token));
           state.signedIn = true;
           state.login = res.login;
-        } catch (err) {
-          await messageBox({ title: t("app"), text: errText(err), buttons: [{ id: "ok", label: "OK", default: true }] });
+        } catch {
+          /* error already shown in the status bar */
         }
         menus.render();
       }
       return;
     case "openGist": {
-      if (!state.gistSync) return;
+      if (!state.signedIn) return;
       if (!(await confirmDirty())) return;
       try {
-        const items = await api.gistList();
+        const items = await runRemote("Listing remote files...", () => api.gistList());
         const pick = await openGistPicker(items);
         if (!pick) return;
-        const pulled = await api.gistPull(pick.uid || pick.id);
+        const pulled = await runRemote("Downloading remote copy...", () => api.gistPull(pick.uid || pick.id));
         state.filePath = null;
         state.fileName = pulled.fileName || t("untitled");
         state.gistUid = pulled.uid;
         state.encoding = IS_WIN ? "utf8bom" : "utf8";
         state.eol = detectEol(pulled.text || "");
-        state.syncFile = false;
+        state.syncFile = true;
+        state.lastSynced = Date.now();
+        state.lastSyncError = false;
         await setEditorText(pulled.text || "");
         editor.markClean();
         state.dirty = false;
         api.setDirty(false);
         applyChrome();
         menus.render();
-      } catch (err) {
-        await messageBox({ title: t("app"), text: errText(err), buttons: [{ id: "ok", label: "OK", default: true }] });
+      } catch {
+        /* error already shown in the status bar */
       }
       return;
     }
@@ -896,6 +1058,11 @@ function bindKeys() {
       g: "goto",
       a: "selectAll",
     };
+    if (mod && key === "c" && selectedStatusText()) {
+      e.preventDefault();
+      navigator.clipboard.writeText(selectedStatusText()).catch(() => {});
+      return;
+    }
     if (mod && map[key] && !e.shiftKey) {
       if (overlayOpen) return;
       e.preventDefault();
@@ -926,7 +1093,9 @@ async function boot() {
   state.darkMode = settings.darkMode !== false;
   state.highlightLine = settings.highlightLine !== false;
   state.highlightSymbols = settings.highlightSymbols !== false;
-  state.gistSync = !!settings.gistSync;
+  state.autoSyncNewDocs = !!settings.autoSyncNewDocs;
+  state.newWindow = settings.newWindow !== false;
+  state.syncFile = defaultDocSync();
   state.fileSync = settings.fileSync || {};
   state.recentFiles = Array.isArray(settings.recentFiles) ? settings.recentFiles.filter(Boolean).slice(0, 8) : [];
   state.dialogSort = normalizeDialogSort(settings.dialogSort);
@@ -935,15 +1104,9 @@ async function boot() {
     fontStyle: settings.fontStyle || DEFAULT_FONT.fontStyle,
     fontSize: settings.fontSize || DEFAULT_FONT.fontSize,
   };
-  if (state.gistSync) {
-    const gh = await api.githubStatus({ network: true });
-    state.signedIn = !!gh.signedIn;
-    state.login = gh.login || "";
-  } else {
-    const gh = await api.githubStatus({ network: false });
-    state.signedIn = !!gh.hasToken;
-    state.login = gh.login || "";
-  }
+  const gh = await api.githubStatus({ network: false });
+  state.signedIn = !!gh.hasToken;
+  state.login = gh.login || "";
 
   editor = createEditor(document.getElementById("editor-host"), {
     font: state.font,
@@ -953,6 +1116,7 @@ async function boot() {
       state.dirty = d;
       api.setDirty(d);
       api.setTitle(title());
+      updateCloudIcon();
     },
     onCaret: updateStatus,
   });
@@ -966,6 +1130,11 @@ async function boot() {
   bindKeys();
   bindGrip();
   updateStatus();
+  api.onSyncProgress((info) => {
+    if (!info) return;
+    if (!statusVisible() && !remoteBusy) return;
+    setSyncStatus(info);
+  });
   editor.focus();
 
   api.onOpenFile((p) => loadPath(p, "auto"));

@@ -17,6 +17,14 @@ const workerWait = new Map();
 const saveSessions = new Map();
 let saveSeq = 1;
 
+function appIconPath() {
+  if (process.platform === "win32") {
+    const ico = path.join(__dirname, "assets", "icon.ico");
+    if (fs.existsSync(ico)) return ico;
+  }
+  return path.join(__dirname, "assets", "icon.png");
+}
+
 function getWorker() {
   if (worker) return worker;
   const workerPath = path.join(__dirname, "workers", "io-search.js").replace("app.asar", "app.asar.unpacked");
@@ -125,6 +133,8 @@ const defaultSettings = {
   highlightLine: true,
   highlightSymbols: true,
   gistSync: false,
+  autoSyncNewDocs: false,
+  newWindow: true,
   fontFamily: "Lucida Console",
   fontStyle: "Regular",
   fontSize: 10,
@@ -255,7 +265,7 @@ function splitUtf8(buf, cap) {
   return parts;
 }
 
-function githubRequest(method, apiPath, token, body) {
+function githubRequest(method, apiPath, token, body, onProgress) {
   return new Promise((resolve, reject) => {
     const data = body ? Buffer.from(JSON.stringify(body)) : null;
     const req = https.request(
@@ -272,7 +282,13 @@ function githubRequest(method, apiPath, token, body) {
       },
       (res) => {
         const chunks = [];
-        res.on("data", (c) => chunks.push(c));
+        let received = 0;
+        const totalDown = Number(res.headers["content-length"]) || 0;
+        res.on("data", (c) => {
+          chunks.push(c);
+          received += c.length;
+          if (onProgress) onProgress({ direction: "down", current: received, total: totalDown });
+        });
         res.on("end", () => {
           const raw = Buffer.concat(chunks).toString("utf8");
           let json = null;
@@ -288,9 +304,37 @@ function githubRequest(method, apiPath, token, body) {
       }
     );
     req.on("error", reject);
-    if (data) req.write(data);
-    req.end();
+    if (!data) {
+      req.end();
+      return;
+    }
+    let uploaded = 0;
+    const chunkSize = 64 * 1024;
+    const writeNext = () => {
+      if (uploaded >= data.length) {
+        req.end();
+        return;
+      }
+      const end = Math.min(uploaded + chunkSize, data.length);
+      const ok = req.write(data.subarray(uploaded, end));
+      uploaded = end;
+      if (onProgress) onProgress({ direction: "up", current: uploaded, total: data.length });
+      if (ok) writeNext();
+      else req.once("drain", writeNext);
+    };
+    writeNext();
   });
+}
+
+function progressSender(e) {
+  return (payload) => {
+    if (e && e.sender && !e.sender.isDestroyed()) e.sender.send("sync:progress", payload);
+  };
+}
+
+function pct(current, total) {
+  if (!total) return 0;
+  return Math.max(0, Math.min(100, Math.round((current / total) * 100)));
 }
 
 const windows = new Map();
@@ -323,7 +367,7 @@ function createWindow(openPath) {
     show: false,
     backgroundColor: settings.darkMode ? "#191919" : "#ffffff",
     backgroundMaterial: "none",
-    icon: path.join(__dirname, "assets", "icon.png"),
+    icon: appIconPath(),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -419,8 +463,9 @@ function dialogSpec(opts) {
   if (kind === "about") return { width: 420, height: 230, title: "About Padoru", resizable: false };
   if (kind === "help") return { width: 420, height: 500, title: "View Help", resizable: true };
   if (kind === "goto") return { width: 280, height: 140, title: "Go To", resizable: false };
-  if (kind === "pat") return { width: 460, height: 190, title: "Sign in to GitHub", resizable: false };
-  if (kind === "gist") return { width: 560, height: 360, title: "Open from Gist", resizable: true };
+  if (kind === "pat") return { width: 460, height: 190, title: "Set up Remote Sync", resizable: false };
+  if (kind === "gist") return { width: 560, height: 360, title: "Open from Remote", resizable: true };
+  if (kind === "settings") return { width: 460, height: 268, title: "Settings", resizable: false };
   if (kind === "message") return { width: 400, height: 138, title: (opts && opts.title) || "Padoru", resizable: false };
   return { width: 420, height: 170, title: (opts && opts.title) || "Padoru", resizable: false };
 }
@@ -478,7 +523,7 @@ function openDialogWindow(parent, opts) {
     autoHideMenuBar: true,
     backgroundColor: settings.darkMode === false ? "#f0f0f0" : "#2f2f2f",
     backgroundMaterial: "none",
-    icon: path.join(__dirname, "assets", "icon.png"),
+    icon: appIconPath(),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -579,6 +624,10 @@ ipcMain.handle("theme:set", (e, mode) => {
       refreshCaption(rec.win);
     }
   }
+});
+ipcMain.handle("window:new", () => {
+  createWindow();
+  return true;
 });
 ipcMain.handle("window:title", (e, title) => {
   const win = BrowserWindow.fromWebContents(e.sender);
@@ -850,20 +899,38 @@ ipcMain.handle("fs:save-chunks", async (_e, { filePath, chunks, encoding, force 
   }
 });
 
-ipcMain.handle("github:status", async (_e, opts) => {
+ipcMain.handle("github:status", async (e, opts) => {
   const token = loadToken();
   if (!token) return { signedIn: false, hasToken: false };
   if (opts && opts.network === false) return { signedIn: true, hasToken: true, login: "" };
+  const send = progressSender(e);
+  send({ text: "Checking GitHub sign-in...", indeterminate: true });
   try {
-    const user = await githubRequest("GET", "/user", token);
+    const user = await githubRequest("GET", "/user", token, null, (p) => {
+      send({
+        text: p.total ? `Checking GitHub sign-in... ${pct(p.current, p.total)}%` : "Checking GitHub sign-in...",
+        current: p.current,
+        total: p.total,
+        indeterminate: !p.total,
+      });
+    });
     return { signedIn: true, hasToken: true, login: user.login };
   } catch {
     return { signedIn: false, hasToken: true };
   }
 });
 
-ipcMain.handle("github:signin", async (_e, token) => {
-  const user = await githubRequest("GET", "/user", token);
+ipcMain.handle("github:signin", async (e, token) => {
+  const send = progressSender(e);
+  send({ text: "Signing in to GitHub...", indeterminate: true });
+  const user = await githubRequest("GET", "/user", token, null, (p) => {
+    send({
+      text: p.total ? `Signing in to GitHub... ${pct(p.current, p.total)}%` : "Signing in to GitHub...",
+      current: p.current,
+      total: p.total,
+      indeterminate: !p.total,
+    });
+  });
   saveToken(token);
   return { signedIn: true, login: user.login };
 });
@@ -873,10 +940,19 @@ ipcMain.handle("github:signout", () => {
   return { signedIn: false };
 });
 
-async function listAllGists(token) {
+async function listAllGists(token, send, label) {
   const all = [];
   for (let page = 1; page <= 20; page++) {
-    const batch = await githubRequest("GET", `/gists?per_page=100&page=${page}`, token);
+    if (send) send({ text: `${label || "Listing remote files"}... page ${page}`, current: page - 1, total: 20, indeterminate: true });
+    const batch = await githubRequest("GET", `/gists?per_page=100&page=${page}`, token, null, (p) => {
+      if (!send) return;
+      send({
+        text: p.total ? `${label || "Listing remote files"}... ${pct(p.current, p.total)}%` : `${label || "Listing remote files"}...`,
+        current: p.current,
+        total: p.total,
+        indeterminate: !p.total,
+      });
+    });
     if (!batch || !batch.length) break;
     all.push(...batch);
     if (batch.length < 100) break;
@@ -884,10 +960,12 @@ async function listAllGists(token) {
   return all;
 }
 
-ipcMain.handle("gist:list", async () => {
+ipcMain.handle("gist:list", async (e) => {
   const token = loadToken();
   if (!token) throw new Error("Not signed in");
-  const gists = await listAllGists(token);
+  const send = progressSender(e);
+  send({ text: "Listing remote files...", indeterminate: true });
+  const gists = await listAllGists(token, send, "Listing remote files");
   const logical = [];
   const seen = new Set();
   for (const g of gists) {
@@ -910,8 +988,12 @@ ipcMain.handle("gist:list", async () => {
       }
     }
   }
+  let splitDone = 0;
+  const splitTotal = logical.filter((item) => item.split).length;
   for (const item of logical) {
     if (item.split) {
+      splitDone += 1;
+      send({ text: `Reading remote file list... ${splitDone}/${splitTotal}`, current: splitDone, total: splitTotal });
       try {
         const full = await githubRequest("GET", `/gists/${item.id}`, token);
         const file = full.files && full.files["padoru.json"];
@@ -926,22 +1008,34 @@ ipcMain.handle("gist:list", async () => {
       }
     }
   }
+  send({ text: "Remote file list ready", current: 1, total: 1 });
   return logical;
 });
 
-ipcMain.handle("gist:push", async (_e, payload) => {
+ipcMain.handle("gist:push", async (e, payload) => {
   const token = loadToken();
   if (!token) throw new Error("Not signed in");
+  const send = progressSender(e);
   const text = payload.text || "";
   const fileName = payload.fileName || "untitled.txt";
   const uid = payload.uid || crypto.randomUUID();
   const buf = Buffer.from(text, "utf8");
   const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
   const index = loadIndex();
+  send({ text: `Uploading ${fileName}...`, indeterminate: true });
 
-  async function upsert(id, description, files) {
-    if (id) return githubRequest("PATCH", `/gists/${id}`, token, { description, files });
-    return githubRequest("POST", "/gists", token, { description, public: false, files });
+  async function upsert(id, description, files, label) {
+    const onProgress = (p) => {
+      const verb = p.direction === "up" ? "Uploading" : "Waiting for GitHub";
+      send({
+        text: p.total ? `${label} ${pct(p.current, p.total)}%` : `${verb} ${fileName}...`,
+        current: p.current,
+        total: p.total,
+        indeterminate: !p.total,
+      });
+    };
+    if (id) return githubRequest("PATCH", `/gists/${id}`, token, { description, files }, onProgress);
+    return githubRequest("POST", "/gists", token, { description, public: false, files }, onProgress);
   }
 
   if (buf.length <= GIST_CAP) {
@@ -949,7 +1043,7 @@ ipcMain.handle("gist:push", async (_e, payload) => {
     const desc = `[padoru] ${uid} ${fileName}`;
     const res = await upsert(existing.gistId && !existing.split ? existing.gistId : null, desc, {
       [fileName]: { content: text },
-    });
+    }, `Uploading ${fileName}...`);
     index[payload.localKey || uid] = {
       uid,
       gistId: res.id,
@@ -960,6 +1054,7 @@ ipcMain.handle("gist:push", async (_e, payload) => {
       split: false,
     };
     saveIndex(index);
+    send({ text: `Uploaded ${fileName}`, current: 1, total: 1 });
     return { uid, split: false, gistId: res.id, slow: false };
   }
 
@@ -969,13 +1064,15 @@ ipcMain.handle("gist:push", async (_e, payload) => {
   for (let i = 0; i < rawParts.length; i++) {
     const desc = `[padoru] ${uid} part ${i + 1}/${rawParts.length}`;
     const prevId = prev.split && prev.gistIds && prev.gistIds[i + 1];
-    const res = await upsert(prevId || null, desc, { [`part-${i + 1}.txt`]: { content: rawParts[i].toString("utf8") } });
+    send({ text: `Uploading part ${i + 1} of ${rawParts.length}...`, current: i, total: rawParts.length + 1 });
+    const res = await upsert(prevId || null, desc, { [`part-${i + 1}.txt`]: { content: rawParts[i].toString("utf8") } }, `Uploading part ${i + 1} of ${rawParts.length}...`);
     partIds.push(res.id);
   }
   const manifest = { uid, fileName, parts: partIds, sha256, updated: new Date().toISOString() };
+  send({ text: "Uploading remote manifest...", current: rawParts.length, total: rawParts.length + 1 });
   const manRes = await upsert(prev.split ? prev.gistId : null, `[padoru] ${uid} manifest`, {
     "padoru.json": { content: JSON.stringify(manifest, null, 2) },
-  });
+  }, "Uploading remote manifest...");
   index[payload.localKey || uid] = {
     uid,
     gistId: manRes.id,
@@ -986,13 +1083,16 @@ ipcMain.handle("gist:push", async (_e, payload) => {
     split: true,
   };
   saveIndex(index);
+  send({ text: `Uploaded ${fileName}`, current: 1, total: 1 });
   return { uid, split: true, gistId: manRes.id, slow: true, parts: partIds.length };
 });
 
-ipcMain.handle("gist:pull", async (_e, uidOrId) => {
+ipcMain.handle("gist:pull", async (e, uidOrId) => {
   const token = loadToken();
   if (!token) throw new Error("Not signed in");
-  const list = await listAllGists(token);
+  const send = progressSender(e);
+  send({ text: "Finding remote file...", indeterminate: true });
+  const list = await listAllGists(token, send, "Finding remote file");
   let target = list.find((g) => g.id === uidOrId);
   if (!target) {
     target = list.find((g) => (g.description || "").includes(uidOrId));
@@ -1000,22 +1100,36 @@ ipcMain.handle("gist:pull", async (_e, uidOrId) => {
   if (!target) throw new Error("Gist not found");
   const desc = target.description || "";
   const man = desc.match(/^\[padoru\]\s+(\S+)\s+manifest$/);
+  const downloadProgress = (label) => (p) => {
+    send({
+      text: p.total ? `${label} ${pct(p.current, p.total)}%` : `${label}`,
+      current: p.current,
+      total: p.total,
+      indeterminate: !p.total,
+    });
+  };
   if (man) {
-    const full = await githubRequest("GET", `/gists/${target.id}`, token);
+    send({ text: "Downloading remote manifest...", indeterminate: true });
+    const full = await githubRequest("GET", `/gists/${target.id}`, token, null, downloadProgress("Downloading remote manifest..."));
     const meta = JSON.parse(full.files["padoru.json"].content);
     let text = "";
-    for (const pid of meta.parts) {
-      const part = await githubRequest("GET", `/gists/${pid}`, token);
+    for (let i = 0; i < meta.parts.length; i++) {
+      const pid = meta.parts[i];
+      send({ text: `Downloading part ${i + 1} of ${meta.parts.length}...`, current: i, total: meta.parts.length });
+      const part = await githubRequest("GET", `/gists/${pid}`, token, null, downloadProgress(`Downloading part ${i + 1} of ${meta.parts.length}...`));
       const fname = Object.keys(part.files)[0];
       text += part.files[fname].content || "";
     }
     const sha = crypto.createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
     if (meta.sha256 && meta.sha256 !== sha) throw new Error("Gist checksum mismatch");
+    send({ text: "Download complete", current: 1, total: 1 });
     return { uid: meta.uid, fileName: meta.fileName, text, updated: meta.updated, split: true };
   }
-  const full = await githubRequest("GET", `/gists/${target.id}`, token);
+  send({ text: "Downloading remote copy...", indeterminate: true });
+  const full = await githubRequest("GET", `/gists/${target.id}`, token, null, downloadProgress("Downloading remote copy..."));
   const fname = Object.keys(full.files)[0];
   const single = desc.match(/^\[padoru\]\s+(\S+)\s+(.+)$/);
+  send({ text: "Download complete", current: 1, total: 1 });
   return {
     uid: single ? single[1] : target.id,
     fileName: (single && single[2]) || fname,
@@ -1025,12 +1139,15 @@ ipcMain.handle("gist:pull", async (_e, uidOrId) => {
   };
 });
 
-ipcMain.handle("gist:remote-info", async (_e, uid) => {
+ipcMain.handle("gist:remote-info", async (e, uid) => {
   const token = loadToken();
   if (!token || !uid) return null;
-  const list = await listAllGists(token);
+  const send = progressSender(e);
+  send({ text: "Checking remote copy...", indeterminate: true });
+  const list = await listAllGists(token, send, "Checking remote copy");
   const hit = list.find((g) => (g.description || "").includes(uid));
   if (!hit) return null;
+  send({ text: "Remote copy checked", current: 1, total: 1 });
   return { updated: hit.updated_at, id: hit.id, description: hit.description };
 });
 

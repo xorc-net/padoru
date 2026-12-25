@@ -19,7 +19,6 @@ export function buildMenus(root, getState, run, prepare) {
         { id: "saveAs", label: t("saveAs"), mnemonic: "A" },
         { sep: true },
         { id: "openGist", label: t("openGist") },
-        { id: "syncFile", label: t("syncFile"), check: true },
         { id: "signIn", label: t("signIn") },
         { sep: true },
         { id: "exit", label: t("exit"), mnemonic: "x" },
@@ -59,7 +58,7 @@ export function buildMenus(root, getState, run, prepare) {
     {
       id: "view",
       label: t("view"),
-      mnemonic: "V",
+      mnemonic: "C",
       items: [
         { id: "statusBar", label: t("statusBar"), check: true, mnemonic: "S" },
         { id: "darkMode", label: t("darkMode"), check: true },
@@ -67,8 +66,7 @@ export function buildMenus(root, getState, run, prepare) {
         { id: "highlightSymbols", label: t("highlightSymbols"), check: true },
         { id: "gistSync", label: t("gistSync"), check: true },
         { sep: true },
-        { id: "defaultSettings", label: t("defaultSettings") },
-        { id: "classicSettings", label: t("classicSettings") },
+        { id: "settings", label: t("settings") },
       ],
     },
     {
@@ -343,8 +341,7 @@ function isChecked(id, st) {
   if (id === "darkMode") return st.darkMode;
   if (id === "highlightLine") return st.highlightLine;
   if (id === "highlightSymbols") return st.highlightSymbols;
-  if (id === "gistSync") return st.gistSync;
-  if (id === "syncFile") return st.syncFile;
+  if (id === "gistSync") return st.syncFile;
   return false;
 }
 
@@ -352,8 +349,8 @@ function isDisabled(id, st) {
   if (id === "cut" || id === "copy" || id === "delete") return !st.hasSel;
   if (id === "paste") return !st.canPaste;
   if (id === "goto") return st.wordWrap;
-  if (id === "syncFile") return !st.signedIn || !st.gistSync || !st.filePath;
-  if (id === "openGist") return !st.signedIn || !st.gistSync;
+  if (id === "openGist") return !st.signedIn;
+  if (id === "gistSync") return !st.signedIn;
   if (id === "undo") return !st.canUndo;
   if (id === "redo") return !st.canRedo;
   return false;

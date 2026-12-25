@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("padoru", {
   setTitle: (title) => ipcRenderer.invoke("window:title", title),
   setDirty: (dirty) => ipcRenderer.send("window:dirty", dirty),
   closeWindow: () => ipcRenderer.invoke("window:close"),
+  newWindow: () => ipcRenderer.invoke("window:new"),
   getWindowBounds: () => ipcRenderer.invoke("window:bounds"),
   setWindowBounds: (bounds) => ipcRenderer.send("window:set-bounds", bounds),
   isMaximized: () => ipcRenderer.invoke("window:maximized"),
@@ -55,6 +56,10 @@ contextBridge.exposeInMainWorld("padoru", {
   onFileChunk: (cb) => {
     ipcRenderer.removeAllListeners("fs:chunk");
     ipcRenderer.on("fs:chunk", (_e, data) => cb(data));
+  },
+  onSyncProgress: (cb) => {
+    ipcRenderer.removeAllListeners("sync:progress");
+    ipcRenderer.on("sync:progress", (_e, data) => cb(data));
   },
   onOpenFile: (cb) => ipcRenderer.on("fs:open-path", (_e, filePath) => cb(filePath)),
   onCloseRequest: (cb) => ipcRenderer.on("window:close-request", () => cb()),

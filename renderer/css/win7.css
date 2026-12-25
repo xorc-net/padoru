@@ -162,12 +162,73 @@ body.status-on #editor-host { bottom: 22px; }
   gap: 12px;
   padding: 0 18px 0 8px;
   font-size: 12px;
+  color: var(--text);
+}
+#status-sync {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+#status-sync.hidden { display: none; }
+#status-bar-track {
+  flex: none;
+  width: 92px;
+  height: 10px;
+  border: 1px solid var(--text);
+  background: var(--status);
+  overflow: hidden;
+}
+#status-bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--text);
+}
+#status-sync.indeterminate #status-bar-fill {
+  width: 40%;
+  animation: status-bar-slide 1s linear infinite;
+}
+#status-sync.error #status-bar-track { display: none; }
+#status-sync-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  cursor: text;
+  color: var(--text);
+}
+@keyframes status-bar-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
 }
 #status-mode {
+  color: var(--text);
+}
+#status-sync.hidden + #status-mode {
   margin-right: auto;
-  color: var(--muted);
 }
 #status-mode.hidden { display: none; }
+#status-cloud {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  color: var(--text);
+  -webkit-mask: url("../icons/cloud.svg") center / contain no-repeat;
+  mask: url("../icons/cloud.svg") center / contain no-repeat;
+}
+#status-cloud.hidden { display: none; }
+#status-cloud.good {
+  -webkit-mask-image: url("../icons/cloud_done.svg");
+  mask-image: url("../icons/cloud_done.svg");
+}
+#status-cloud.error {
+  -webkit-mask-image: url("../icons/cloud_alert.svg");
+  mask-image: url("../icons/cloud_alert.svg");
+}
 html[data-theme="dark"] #status {
   border-top-color: #1a1a1a;
   box-shadow: inset 0 1px 0 #3a3a3a;
@@ -303,6 +364,10 @@ html[data-theme="dark"] ::-webkit-scrollbar-button:horizontal:increment {
 .dlg .body { padding: 12px; }
 .dlg label { display: block; margin: 0 0 4px; }
 .dlg label.inline { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 0 0; }
+.settings-dlg label.inline { display: flex; margin: 4px 0 8px; white-space: normal; }
+.settings-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
+.settings-actions button { min-width: 120px; }
+#settings-sync { min-width: 180px; }
 .dlg .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .dlg .row > label { margin: 0; min-width: 78px; }
 .dlg input[type="text"],

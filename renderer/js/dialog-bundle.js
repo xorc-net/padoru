@@ -6,15 +6,14 @@
     file: "File",
     edit: "Edit",
     format: "Format",
-    view: "View",
+    view: "Config",
     help: "Help",
     new: "New",
     open: "Open...",
     save: "Save",
     saveAs: "Save As...",
-    openGist: "Open from Gist...",
-    syncFile: "Sync this file",
-    signIn: "Sign in to GitHub...",
+    openGist: "Open from Remote...",
+    signIn: "Set up Remote Sync...",
     signOut: "Sign out",
     exit: "Exit",
     undo: "Undo",
@@ -36,7 +35,12 @@
     darkMode: "Dark Mode",
     highlightLine: "Highlight Current Line",
     highlightSymbols: "Highlight Symbols",
-    gistSync: "Gist Sync",
+    gistSync: "Remote Sync",
+    newWindow: "New File opens in new window",
+    settings: "Settings...",
+    autoSyncNewDocs: "Automatically turn on Remote Sync for each new document",
+    syncDone: "Remote sync complete",
+    syncError: "Sync Error: ",
     defaultSettings: "Default Settings",
     classicSettings: "Classic Settings",
     confirmDefaultSettings: "Reset all settings to the defaults?",
@@ -376,7 +380,7 @@
         <img class="about-icon" src="icon.png" alt="" />
         <div>
           <div class="about-name">Padoru</div>
-          <div>Version 1.0</div>
+          <div>Version 1.1</div>
           <div class="about-copy">${t("aboutBody")}</div>
           <div class="about-copy">Copyright \xA9 Padoru. MIT License.</div>
         </div>
@@ -721,6 +725,33 @@
     root().querySelector("#gist-ok").onclick = () => finish(selected);
     focusDefault();
   }
+  function renderSettings(init) {
+    root().innerHTML = `<div class="dlg settings-dlg">
+    <div class="body">
+      <label class="inline"><input type="checkbox" id="new-window"${!init || init.newWindow !== false ? " checked" : ""} /> ${escapeHtml(t("newWindow"))}</label>
+      <label class="inline"><input type="checkbox" id="auto-sync-new"${init && init.autoSyncNewDocs ? " checked" : ""} /> ${escapeHtml(t("autoSyncNewDocs"))}</label>
+      <div class="settings-actions">
+        <button id="settings-default">${escapeHtml(t("defaultSettings"))}</button>
+        <button id="settings-classic">${escapeHtml(t("classicSettings"))}</button>
+      </div>
+      <div class="settings-actions">
+        <button id="settings-sync">${escapeHtml(init && init.signedIn ? `${t("signOut")} (${init.login || ""})` : t("signIn"))}</button>
+      </div>
+      <div class="btns"><button id="settings-ok" class="default">OK</button><button id="settings-cancel">${t("cancel")}</button></div>
+    </div>
+  </div>`;
+    dismissFn = () => finish(null);
+    root().querySelector("#settings-cancel").onclick = () => finish(null);
+    root().querySelector("#settings-ok").onclick = () => finish({
+      autoSyncNewDocs: !!root().querySelector("#auto-sync-new").checked,
+      newWindow: !!root().querySelector("#new-window").checked
+    });
+    root().querySelector("#settings-default").onclick = () => finish({ action: "defaultSettings" });
+    root().querySelector("#settings-classic").onclick = () => finish({ action: "classicSettings" });
+    root().querySelector("#settings-sync").onclick = () => finish({ action: "signIn" });
+    document.title = "Settings";
+    focusDefault();
+  }
   function mountDialog(init) {
     const kind = init && init.kind || "message";
     if (kind === "find") return renderFind(init);
@@ -731,6 +762,7 @@
     if (kind === "file") return renderFile(init);
     if (kind === "pat") return renderPat();
     if (kind === "gist") return renderGist(init);
+    if (kind === "settings") return renderSettings(init);
     return renderMessage(init);
   }
   function escapeHtml(s) {

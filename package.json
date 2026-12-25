@@ -1,7 +1,7 @@
 {
   "name": "padoru",
   "productName": "Padoru",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Padoru — a Windows 7 Notepad-style text editor",
   "main": "main.js",
   "author": "Padoru",
@@ -33,7 +33,7 @@
       "package.json"
     ],
     "win": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
       "target": [
         "nsis",
         "portable"
@@ -45,14 +45,14 @@
       "shortcutName": "Padoru"
     },
     "mac": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icons/1024x1024.png",
       "category": "public.app-category.utilities",
       "target": [
         "dmg"
       ]
     },
     "linux": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icons",
       "category": "Utility",
       "target": [
         "AppImage",

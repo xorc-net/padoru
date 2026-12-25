@@ -94,3 +94,14 @@ export function openPatDialog() {
 export function openGistPicker(items) {
   return trackModal(api.openDialog({ kind: "gist", modal: true, items }));
 }
+
+export function openSettings(current) {
+  return trackModal(api.openDialog({
+    kind: "settings",
+    modal: true,
+    autoSyncNewDocs: !!(current && current.autoSyncNewDocs),
+    newWindow: !current || current.newWindow !== false,
+    signedIn: !!(current && current.signedIn),
+    login: (current && current.login) || "",
+  }));
+}
