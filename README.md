@@ -28,6 +28,7 @@ npm start
 - Classic Notepad menus: File, Edit, Format, Config, and Help
 - Word wrap, status bar, dark mode, current-line highlight, and symbol highlight
 - **New** / Ctrl+N opens a new window by default; change this in **Config → Settings...**
+- **Config → Settings...** can also turn on Remote Sync automatically for each new document
 - Large files (about 8 MB and up) open in Large File Mode
 - Optional Remote Sync with a GitHub personal access token (`gist` scope)
   - **File → Set up Remote Sync...**
@@ -40,8 +41,8 @@ npm start
 ### Install
 
 1. Open the [releases page](https://github.com/xorc-net/padoru/releases).
-2. Download `Padoru Setup 1.1.0.exe` to install Padoru. The installer lets you choose the install folder and creates a Start menu shortcut named Padoru.
-3. To run without installing, download `Padoru 1.1.0.exe`.
+2. Download `Padoru.Setup.1.1.0.exe` to install Padoru. The installer lets you choose the install folder and creates a Start menu shortcut named Padoru.
+3. To run without installing, download `Padoru.Portable.1.1.0.exe`.
 
 After setup, launch Padoru from the Start menu.
 
@@ -51,36 +52,14 @@ Use Windows Settings → Apps → Installed apps, then uninstall Padoru.
 
 ## Linux
 
-Download the AppImage or Flatpak from the [releases page](https://github.com/xorc-net/padoru/releases).
-
-### AppImage
-
-1. Make the AppImage executable:
-
-   ```bash
-   chmod +x Padoru-1.1.0.AppImage
-   ```
-
-2. Run it:
-
-   ```bash
-   ./Padoru-1.1.0.AppImage
-   ```
-
-If the AppImage does not start because FUSE is unavailable, run:
-
-```bash
-./Padoru-1.1.0.AppImage --appimage-extract-and-run
-```
-
-You can copy the AppImage to a folder on your `PATH` if you want to launch it from anywhere.
+The Linux package is the Flatpak `Padoru-1.1.0-x86_64.flatpak`.
 
 ### Flatpak
 
-Install the downloaded package:
+Install the package:
 
 ```bash
-flatpak install --user Padoru-1.1.0-x86_64.flatpak
+flatpak install --user ./Padoru-1.1.0-x86_64.flatpak
 ```
 
 If Flatpak asks for a runtime, install it from Flathub when prompted.
@@ -101,12 +80,13 @@ flatpak uninstall com.padoru.app
 
 ## macOS
 
+Build the DMG on a Mac with `npm run dist:mac`. The package name is `Padoru-1.1.0.dmg`.
+
 ### Install
 
-1. Download `Padoru-1.1.0.dmg` from the [releases page](https://github.com/xorc-net/padoru/releases).
-2. Open the DMG.
-3. Drag Padoru into the Applications folder.
-4. Open Padoru from Applications.
+1. Open `Padoru-1.1.0.dmg`.
+2. Drag Padoru into the Applications folder.
+3. Open Padoru from Applications.
 
 This build is unsigned. The first time you open it, macOS Gatekeeper may block the app. Right-click Padoru, choose Open, then confirm Open.
 
@@ -124,4 +104,28 @@ These commands are for packaging a local build. Published packages are on the [r
 | Linux | `npm run dist:linux` |
 | macOS | `npm run dist:mac` |
 
+Windows packaging writes `Padoru Setup 1.1.0.exe` and `Padoru Portable 1.1.0.exe`. Linux packaging writes an AppImage and `Padoru-1.1.0-x86_64.flatpak`. macOS packaging writes `Padoru-1.1.0.dmg`.
+
 Build each package on the matching operating system. A Mac is required to produce the DMG. Flatpak packaging requires `flatpak` and `flatpak-builder`.
+
+### AppImage
+
+If you built an AppImage locally:
+
+1. Make it executable:
+
+   ```bash
+   chmod +x Padoru-1.1.0.AppImage
+   ```
+
+2. Run it:
+
+   ```bash
+   ./Padoru-1.1.0.AppImage
+   ```
+
+If the AppImage does not start because FUSE is unavailable, run:
+
+```bash
+./Padoru-1.1.0.AppImage --appimage-extract-and-run
+```
