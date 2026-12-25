@@ -40,6 +40,7 @@ const en = {
   confirmDefaultSettings: "Reset all settings to the defaults?",
   confirmClassicSettings: "Apply classic settings? This turns off Highlight Current Line and Highlight Symbols, and restores the default font.",
   viewHelp: "View Help",
+  hotkeys: "Hotkeys",
   about: "About Padoru",
   saveChanges: "Do you want to save changes to {name}?",
   dontSave: "Don't Save",
@@ -75,8 +76,7 @@ const en = {
   useGist: "Use gist",
   remoteNewer: "The gist copy of {name} is newer than the local file. Keep the local file or use the gist?",
   aboutBody: "A plain-text editor inspired by classic Windows Notepad.",
-  helpBody:
-    "File: New, Open, Save, Save As.\nEdit: Undo, Redo, Cut, Copy, Paste, Find, Replace, Go To, Time/Date (F5).\nFormat: Word Wrap and Font.\nView: Status Bar, Dark Mode, Highlight Current Line, Highlight Symbols, Gist Sync, Default Settings, Classic Settings.\n\nGo To works when Word Wrap is off.",
+  documentation: "View documentation on github",
 };
 
 const tables = { en, "en-US": en, "en-GB": en };

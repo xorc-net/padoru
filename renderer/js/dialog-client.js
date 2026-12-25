@@ -83,8 +83,8 @@ export function openHelp() {
   return trackModal(api.openDialog({ kind: "help", modal: true }));
 }
 
-export function openFileDialog({ mode, encoding }) {
-  return trackModal(api.openDialog({ kind: "file", modal: true, mode, encoding }));
+export function openFileDialog({ mode, encoding, saveAs, fileName }) {
+  return trackModal(api.openDialog({ kind: "file", modal: true, mode, encoding, saveAs, fileName }));
 }
 
 export function openPatDialog() {

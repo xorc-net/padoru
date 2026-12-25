@@ -452,7 +452,12 @@ async function save(saveAs) {
   let dest = state.filePath;
   let enc = state.encoding || defaultEncoding();
   if (saveAs || !dest) {
-    const pick = await openFileDialog({ mode: "save", encoding: enc === "auto" ? defaultEncoding() : enc });
+    const pick = await openFileDialog({
+      mode: "save",
+      encoding: enc === "auto" ? defaultEncoding() : enc,
+      saveAs: !!saveAs,
+      fileName: state.fileName,
+    });
     await syncDialogSort();
     if (!pick) return false;
     dest = pick.path;

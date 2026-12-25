@@ -42,6 +42,7 @@
     confirmDefaultSettings: "Reset all settings to the defaults?",
     confirmClassicSettings: "Apply classic settings? This turns off Highlight Current Line and Highlight Symbols, and restores the default font.",
     viewHelp: "View Help",
+    hotkeys: "Hotkeys",
     about: "About Padoru",
     saveChanges: "Do you want to save changes to {name}?",
     dontSave: "Don't Save",
@@ -76,7 +77,7 @@
     useGist: "Use gist",
     remoteNewer: "The gist copy of {name} is newer than the local file. Keep the local file or use the gist?",
     aboutBody: "A plain-text editor inspired by classic Windows Notepad.",
-    helpBody: "File: New, Open, Save, Save As.\nEdit: Undo, Redo, Cut, Copy, Paste, Find, Replace, Go To, Time/Date (F5).\nFormat: Word Wrap and Font.\nView: Status Bar, Dark Mode, Highlight Current Line, Highlight Symbols, Gist Sync, Default Settings, Classic Settings.\n\nGo To works when Word Wrap is off."
+    documentation: "View documentation on github"
   };
   var tables = { en, "en-US": en, "en-GB": en };
   var active = en;
@@ -145,9 +146,9 @@
   );
   function renderMessage(init) {
     const buttons = init.buttons || [{ id: "ok", label: "OK", default: true }];
-    const text = init.kind === "help" ? t("helpBody") : init.text;
-    const title = init.kind === "help" ? t("viewHelp") : init.title || t("app");
-    const dlgClass = init.kind === "help" ? "dlg" : "dlg msg-dlg";
+    const text = init.text;
+    const title = init.title || t("app");
+    const dlgClass = "dlg msg-dlg";
     root().innerHTML = `<div class="${dlgClass}">
     <div class="body"><div class="msg-text">${escapeHtml(text || "")}</div>
     <div class="btns">${buttons.map((b, i) => `<button data-i="${i}" class="${b.default ? "default" : ""}">${escapeHtml(b.label)}</button>`).join("")}</div></div></div>`;
@@ -323,6 +324,51 @@
     };
     paint();
   }
+  var DOCS_URL = "https://github.com/xorc-net/padoru/blob/master/README.md";
+  function shortcutMod() {
+    return api.platform === "darwin" ? "Cmd" : "Ctrl";
+  }
+  function helpHotkeys() {
+    const mod = shortcutMod();
+    const redo = api.platform === "darwin" ? `${mod}+Shift+Z` : `${mod}+Y`;
+    return [
+      [t("new"), `${mod}+N`],
+      [t("open"), `${mod}+O`],
+      [t("save"), `${mod}+S`],
+      [t("undo"), `${mod}+Z`],
+      [t("redo"), redo],
+      [t("cut"), `${mod}+X`],
+      [t("copy"), `${mod}+C`],
+      [t("paste"), `${mod}+V`],
+      [t("del"), "Del"],
+      [t("find"), `${mod}+F`],
+      [t("findNext"), "F3"],
+      [t("replace"), `${mod}+H`],
+      [t("goto"), `${mod}+G`],
+      [t("selectAll"), `${mod}+A`],
+      [t("timeDate"), "F5"],
+      [t("viewHelp"), "F1"]
+    ];
+  }
+  function renderHelp() {
+    const rows = helpHotkeys().map(([label, key]) => `<div class="help-row"><span class="help-label">${escapeHtml(label)}</span><span class="help-leader" aria-hidden="true"></span><span class="help-key">${escapeHtml(key)}</span></div>`).join("");
+    root().innerHTML = `<div class="dlg help-dlg">
+    <div class="body">
+      <div class="help-heading">${escapeHtml(t("hotkeys"))}</div>
+      <div class="help-list">${rows}</div>
+      <div class="help-docs"><a href="${DOCS_URL}" id="help-docs">${escapeHtml(t("documentation"))}<span class="help-ext" aria-hidden="true"></span></a></div>
+      <div class="btns"><button id="help-ok" class="default">OK</button></div>
+    </div>
+  </div>`;
+    dismissFn = () => finish("ok");
+    root().querySelector("#help-ok").onclick = () => finish("ok");
+    root().querySelector("#help-docs").onclick = (e) => {
+      e.preventDefault();
+      api.openExternal(DOCS_URL);
+    };
+    document.title = t("viewHelp");
+    focusDefault();
+  }
   function renderAbout() {
     root().innerHTML = `<div class="dlg about-dlg">
     <div class="body about-body">
@@ -395,12 +441,42 @@
     if (sort.column !== column) return "";
     return sort.dir === "desc" ? " \u25BC" : " \u25B2";
   }
+  function splitSaveName(name) {
+    const base = String(name || "").split(/[/\\]/).pop() || t("untitled");
+    const dot = base.lastIndexOf(".");
+    if (dot > 0) return { stem: base.slice(0, dot), ext: base.slice(dot) };
+    return { stem: base, ext: "" };
+  }
+  function nextSaveAsBase(stem) {
+    const spaced = /\s/.test(stem);
+    if (spaced) {
+      const match2 = stem.match(/^(.*) \((\d+)\)$/);
+      if (match2) return { stem: match2[1], extStyle: "paren", start: Number(match2[2]) + 1 };
+      return { stem, extStyle: "paren", start: 1 };
+    }
+    const match = stem.match(/^(.*)-(\d+)$/);
+    if (match && Number(match[2]) >= 2) return { stem: match[1], extStyle: "dash", start: Number(match[2]) + 1 };
+    return { stem, extStyle: "dash", start: 2 };
+  }
+  async function uniqueSaveAsName(current, dir) {
+    const split = splitSaveName(current);
+    const base = nextSaveAsBase(split.stem);
+    for (let n = base.start; n < 1e4; n++) {
+      const candidate = base.extStyle === "paren" ? `${base.stem} (${n})${split.ext}` : `${base.stem}-${n}${split.ext}`;
+      const full = api.pathJoin(dir, candidate);
+      if (await api.exists(full)) continue;
+      if (!split.ext && await api.exists(full + ".txt")) continue;
+      return candidate;
+    }
+    return base.extStyle === "paren" ? `${base.stem} (${base.start})${split.ext}` : `${base.stem}-${base.start}${split.ext}`;
+  }
   async function renderFile(init) {
     const mode = init.mode === "save" ? "save" : "open";
     let dir = await api.defaultSaveDir();
     let filter = "txt";
     let enc = init.encoding || (api.platform === "win32" ? "ansi" : "utf8");
     let fileName = mode === "save" ? "*.txt" : "";
+    if (mode === "save" && init.saveAs) fileName = await uniqueSaveAsName(init.fileName, dir);
     const settings = await api.getSettings();
     let sort = normalizeDialogSort(settings.dialogSort);
     let listedItems = [];
@@ -599,7 +675,12 @@
       finish({ path: full, encoding: enc });
     };
     await refresh();
-    focusDefault();
+    if (mode === "save") {
+      fileNameInput.focus();
+      fileNameInput.select();
+    } else {
+      focusDefault();
+    }
   }
   function renderPat() {
     root().innerHTML = `<div class="dlg">
@@ -646,7 +727,7 @@
     if (kind === "goto") return renderGoTo(init);
     if (kind === "font") return renderFont(init);
     if (kind === "about") return renderAbout();
-    if (kind === "help") return renderMessage({ ...init, kind: "help" });
+    if (kind === "help") return renderHelp();
     if (kind === "file") return renderFile(init);
     if (kind === "pat") return renderPat();
     if (kind === "gist") return renderGist(init);

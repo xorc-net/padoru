@@ -48,9 +48,9 @@ document.addEventListener(
 
 function renderMessage(init) {
   const buttons = init.buttons || [{ id: "ok", label: "OK", default: true }];
-  const text = init.kind === "help" ? t("helpBody") : init.text;
-  const title = init.kind === "help" ? t("viewHelp") : init.title || t("app");
-  const dlgClass = init.kind === "help" ? "dlg" : "dlg msg-dlg";
+  const text = init.text;
+  const title = init.title || t("app");
+  const dlgClass = "dlg msg-dlg";
   root().innerHTML = `<div class="${dlgClass}">
     <div class="body"><div class="msg-text">${escapeHtml(text || "")}</div>
     <div class="btns">${buttons
@@ -243,6 +243,57 @@ function renderFont(init) {
   paint();
 }
 
+const DOCS_URL = "https://github.com/xorc-net/padoru/blob/master/README.md";
+
+function shortcutMod() {
+  return api.platform === "darwin" ? "Cmd" : "Ctrl";
+}
+
+function helpHotkeys() {
+  const mod = shortcutMod();
+  const redo = api.platform === "darwin" ? `${mod}+Shift+Z` : `${mod}+Y`;
+  return [
+    [t("new"), `${mod}+N`],
+    [t("open"), `${mod}+O`],
+    [t("save"), `${mod}+S`],
+    [t("undo"), `${mod}+Z`],
+    [t("redo"), redo],
+    [t("cut"), `${mod}+X`],
+    [t("copy"), `${mod}+C`],
+    [t("paste"), `${mod}+V`],
+    [t("del"), "Del"],
+    [t("find"), `${mod}+F`],
+    [t("findNext"), "F3"],
+    [t("replace"), `${mod}+H`],
+    [t("goto"), `${mod}+G`],
+    [t("selectAll"), `${mod}+A`],
+    [t("timeDate"), "F5"],
+    [t("viewHelp"), "F1"],
+  ];
+}
+
+function renderHelp() {
+  const rows = helpHotkeys()
+    .map(([label, key]) => `<div class="help-row"><span class="help-label">${escapeHtml(label)}</span><span class="help-leader" aria-hidden="true"></span><span class="help-key">${escapeHtml(key)}</span></div>`)
+    .join("");
+  root().innerHTML = `<div class="dlg help-dlg">
+    <div class="body">
+      <div class="help-heading">${escapeHtml(t("hotkeys"))}</div>
+      <div class="help-list">${rows}</div>
+      <div class="help-docs"><a href="${DOCS_URL}" id="help-docs">${escapeHtml(t("documentation"))}<span class="help-ext" aria-hidden="true"></span></a></div>
+      <div class="btns"><button id="help-ok" class="default">OK</button></div>
+    </div>
+  </div>`;
+  dismissFn = () => finish("ok");
+  root().querySelector("#help-ok").onclick = () => finish("ok");
+  root().querySelector("#help-docs").onclick = (e) => {
+    e.preventDefault();
+    api.openExternal(DOCS_URL);
+  };
+  document.title = t("viewHelp");
+  focusDefault();
+}
+
 function renderAbout() {
   root().innerHTML = `<div class="dlg about-dlg">
     <div class="body about-body">
@@ -327,12 +378,45 @@ function sortMark(sort, column) {
   return sort.dir === "desc" ? " ▼" : " ▲";
 }
 
+function splitSaveName(name) {
+  const base = String(name || "").split(/[/\\]/).pop() || t("untitled");
+  const dot = base.lastIndexOf(".");
+  if (dot > 0) return { stem: base.slice(0, dot), ext: base.slice(dot) };
+  return { stem: base, ext: "" };
+}
+
+function nextSaveAsBase(stem) {
+  const spaced = /\s/.test(stem);
+  if (spaced) {
+    const match = stem.match(/^(.*) \((\d+)\)$/);
+    if (match) return { stem: match[1], extStyle: "paren", start: Number(match[2]) + 1 };
+    return { stem, extStyle: "paren", start: 1 };
+  }
+  const match = stem.match(/^(.*)-(\d+)$/);
+  if (match && Number(match[2]) >= 2) return { stem: match[1], extStyle: "dash", start: Number(match[2]) + 1 };
+  return { stem, extStyle: "dash", start: 2 };
+}
+
+async function uniqueSaveAsName(current, dir) {
+  const split = splitSaveName(current);
+  const base = nextSaveAsBase(split.stem);
+  for (let n = base.start; n < 10000; n++) {
+    const candidate = base.extStyle === "paren" ? `${base.stem} (${n})${split.ext}` : `${base.stem}-${n}${split.ext}`;
+    const full = api.pathJoin(dir, candidate);
+    if (await api.exists(full)) continue;
+    if (!split.ext && (await api.exists(full + ".txt"))) continue;
+    return candidate;
+  }
+  return base.extStyle === "paren" ? `${base.stem} (${base.start})${split.ext}` : `${base.stem}-${base.start}${split.ext}`;
+}
+
 async function renderFile(init) {
   const mode = init.mode === "save" ? "save" : "open";
   let dir = await api.defaultSaveDir();
   let filter = "txt";
   let enc = init.encoding || (api.platform === "win32" ? "ansi" : "utf8");
   let fileName = mode === "save" ? "*.txt" : "";
+  if (mode === "save" && init.saveAs) fileName = await uniqueSaveAsName(init.fileName, dir);
   const settings = await api.getSettings();
   let sort = normalizeDialogSort(settings.dialogSort);
   let listedItems = [];
@@ -541,7 +625,12 @@ async function renderFile(init) {
     finish({ path: full, encoding: enc });
   };
   await refresh();
-  focusDefault();
+  if (mode === "save") {
+    fileNameInput.focus();
+    fileNameInput.select();
+  } else {
+    focusDefault();
+  }
 }
 
 function renderPat() {
@@ -591,7 +680,7 @@ export function mountDialog(init) {
   if (kind === "goto") return renderGoTo(init);
   if (kind === "font") return renderFont(init);
   if (kind === "about") return renderAbout();
-  if (kind === "help") return renderMessage({ ...init, kind: "help" });
+  if (kind === "help") return renderHelp();
   if (kind === "file") return renderFile(init);
   if (kind === "pat") return renderPat();
   if (kind === "gist") return renderGist(init);

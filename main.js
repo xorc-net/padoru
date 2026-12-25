@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, Menu, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsp = require("fs/promises");
@@ -72,8 +72,14 @@ function getDwmSetWindowAttribute() {
 }
 
 function captionColor(dark) {
-  return dark ? "#1B2129" : "#F3F3F3";
+  return dark ? "#1B2129" : "#B9D1EA";
 }
+
+function captionTextColor(dark) {
+  return dark ? "#FFFFFF" : "#000000";
+}
+
+let captionDark = true;
 
 function setWindowsCaption(win, hex) {
   const setAttr = getDwmSetWindowAttribute();
@@ -86,10 +92,30 @@ function setWindowsCaption(win, hex) {
   color.writeInt32LE(colorRef(hex));
   setAttr(hwnd, 35, color, 4);
   setAttr(hwnd, 34, color, 4);
+  const text = Buffer.alloc(4);
+  text.writeInt32LE(colorRef(captionTextColor(captionDark)));
+  setAttr(hwnd, 36, text, 4);
 }
 
 function paintCaption(win) {
-  setWindowsCaption(win, captionColor(nativeTheme.shouldUseDarkColors));
+  setWindowsCaption(win, captionColor(captionDark));
+}
+
+function refreshCaption(win) {
+  paintCaption(win);
+  if (!win || win.isDestroyed()) return;
+  for (const delay of [0, 80, 250]) {
+    setTimeout(() => {
+      if (!win.isDestroyed()) paintCaption(win);
+    }, delay);
+  }
+}
+
+function bindCaptionRefresh(win) {
+  for (const ev of ["show", "focus", "blur", "restore", "maximize", "unmaximize", "resized"]) {
+    win.on(ev, () => refreshCaption(win));
+  }
+  win.on("resize", () => paintCaption(win));
 }
 
 const defaultSettings = {
@@ -284,6 +310,7 @@ function fileArgFromArgv(argv) {
 
 function createWindow(openPath) {
   const settings = loadSettings();
+  captionDark = settings.darkMode !== false;
   nativeTheme.themeSource = settings.darkMode ? "dark" : "light";
   const win = new BrowserWindow({
     width: settings.width || 640,
@@ -306,15 +333,16 @@ function createWindow(openPath) {
   });
   win.setMenuBarVisibility(false);
   win.setTitle("Untitled - Padoru");
-  setWindowsCaption(win, settings.darkMode ? "#1B2129" : "#F3F3F3");
+  refreshCaption(win);
   const state = { dirty: false, allowClose: false, pendingOpen: openPath || null };
   windows.set(win.id, { win, state });
 
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   win.once("ready-to-show", () => {
     win.show();
-    setWindowsCaption(win, settings.darkMode ? "#1B2129" : "#F3F3F3");
+    refreshCaption(win);
   });
+  bindCaptionRefresh(win);
 
   win.on("close", (e) => {
     if (state.allowClose) return;
@@ -340,11 +368,7 @@ function createWindow(openPath) {
     clearTimeout(boundsTimer);
     boundsTimer = setTimeout(writeBounds, 250);
   };
-  win.on("resize", () => {
-    persistBounds();
-    paintCaption(win);
-  });
-  win.on("resized", () => paintCaption(win));
+  win.on("resize", persistBounds);
   win.on("move", persistBounds);
   win.on("close", writeBounds);
   win.on("maximize", () => win.webContents.send("window:maximized", true));
@@ -393,7 +417,7 @@ function dialogSpec(opts) {
   if (kind === "find") return { width: 460, height: opts.replace ? 210 : 230, title: opts.replace ? "Replace" : "Find", resizable: false };
   if (kind === "font") return { width: 480, height: 430, title: "Font", resizable: false };
   if (kind === "about") return { width: 420, height: 230, title: "About Padoru", resizable: false };
-  if (kind === "help") return { width: 460, height: 280, title: "View Help", resizable: true };
+  if (kind === "help") return { width: 420, height: 500, title: "View Help", resizable: true };
   if (kind === "goto") return { width: 280, height: 140, title: "Go To", resizable: false };
   if (kind === "pat") return { width: 460, height: 190, title: "Sign in to GitHub", resizable: false };
   if (kind === "gist") return { width: 560, height: 360, title: "Open from Gist", resizable: true };
@@ -429,6 +453,8 @@ function openDialogWindow(parent, opts) {
       existing.init = init;
       existing.win.webContents.send("dialog:reinit", init);
       existing.win.setTitle(init.replace ? "Replace" : "Find");
+      refreshCaption(existing.win);
+      if (parent && !parent.isDestroyed()) refreshCaption(parent);
       existing.win.focus();
       return existing.promise;
     }
@@ -462,7 +488,7 @@ function openDialogWindow(parent, opts) {
   });
   win.setMenuBarVisibility(false);
   win.setTitle(spec.title);
-  setWindowsCaption(win, settings.darkMode === false ? "#F3F3F3" : "#1B2129");
+  refreshCaption(win);
   win.on("page-title-updated", (e) => e.preventDefault());
   const pb = parent.getBounds();
   win.setPosition(
@@ -478,10 +504,10 @@ function openDialogWindow(parent, opts) {
   win.loadFile(path.join(__dirname, "renderer", "dialog.html"));
   win.once("ready-to-show", () => {
     win.show();
-    paintCaption(win);
+    refreshCaption(win);
+    if (parent && !parent.isDestroyed()) refreshCaption(parent);
   });
-  win.on("resize", () => paintCaption(win));
-  win.on("resized", () => paintCaption(win));
+  bindCaptionRefresh(win);
   win.on("closed", () => {
     dialogWins.delete(win.id);
     if (!rec.settled) {
@@ -491,6 +517,7 @@ function openDialogWindow(parent, opts) {
     if (init.kind === "find" && parent && !parent.isDestroyed()) {
       parent.webContents.send("dialog:event", { kind: "find", type: "closed" });
     }
+    if (parent && !parent.isDestroyed()) refreshCaption(parent);
   });
   return promise;
 }
@@ -524,6 +551,10 @@ ipcMain.handle("dialog:close-all", (e) => {
   return true;
 });
 
+ipcMain.handle("shell:open-external", (_e, url) => {
+  if (url !== "https://github.com/xorc-net/padoru/blob/master/README.md") return false;
+  return shell.openExternal(url);
+});
 ipcMain.handle("app:locale", () => app.getLocale());
 ipcMain.handle("settings:get", () => loadSettings());
 ipcMain.handle("settings:set", (_e, patch) => {
@@ -535,22 +566,26 @@ ipcMain.handle("settings:set", (_e, patch) => {
 });
 ipcMain.handle("theme:set", (e, mode) => {
   const dark = mode === "dark";
+  captionDark = dark;
   nativeTheme.themeSource = dark ? "dark" : "light";
   const win = BrowserWindow.fromWebContents(e.sender);
   if (win) {
     win.setBackgroundColor(dark ? "#191919" : "#ffffff");
-    setWindowsCaption(win, dark ? "#1B2129" : "#F3F3F3");
+    refreshCaption(win);
   }
   for (const rec of dialogWins.values()) {
     if (rec.win && !rec.win.isDestroyed()) {
       rec.win.setBackgroundColor(dark ? "#2f2f2f" : "#f0f0f0");
-      setWindowsCaption(rec.win, dark ? "#1B2129" : "#F3F3F3");
+      refreshCaption(rec.win);
     }
   }
 });
 ipcMain.handle("window:title", (e, title) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  if (win) win.setTitle(title);
+  if (win) {
+    win.setTitle(title);
+    refreshCaption(win);
+  }
 });
 ipcMain.on("window:dirty", (e, dirty) => {
   const win = BrowserWindow.fromWebContents(e.sender);

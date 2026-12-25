@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld("padoru", {
   onCloseRequest: (cb) => ipcRenderer.on("window:close-request", () => cb()),
   confirmClose: (ok) => ipcRenderer.send("window:close-confirmed", ok),
 
+  openExternal: (url) => ipcRenderer.invoke("shell:open-external", url),
   openDialog: (opts) => ipcRenderer.invoke("dialog:open", opts),
   dialogInit: () => ipcRenderer.invoke("dialog:init"),
   dialogFinish: (result) => ipcRenderer.send("dialog:finish", result),
