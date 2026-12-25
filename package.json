@@ -1,0 +1,90 @@
+{
+  "name": "padoru",
+  "productName": "Padoru",
+  "version": "1.0.0",
+  "description": "Padoru — a Windows 7 Notepad-style text editor",
+  "main": "main.js",
+  "author": "Padoru",
+  "license": "MIT",
+  "scripts": {
+    "preinstall": "node scripts/preinstall.js",
+    "build:renderer": "node scripts/build-renderer.js",
+    "start": "node scripts/start.js",
+    "dist": "npm run build:renderer && electron-builder --win nsis portable",
+    "dist:mac": "npm run build:renderer && electron-builder --mac dmg",
+    "dist:linux": "npm run build:renderer && electron-builder --linux AppImage flatpak"
+  },
+  "build": {
+    "appId": "com.padoru.app",
+    "productName": "Padoru",
+    "directories": {
+      "output": "dist"
+    },
+    "asarUnpack": [
+      "workers/**/*"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "workers/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "renderer/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Padoru"
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.utilities",
+      "target": [
+        "dmg"
+      ]
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "target": [
+        "AppImage",
+        "flatpak"
+      ]
+    },
+    "flatpak": {
+      "finishArgs": [
+        "--socket=wayland",
+        "--socket=x11",
+        "--share=ipc",
+        "--device=dri",
+        "--socket=pulseaudio",
+        "--filesystem=home",
+        "--share=network",
+        "--talk-name=org.freedesktop.Notifications"
+      ]
+    }
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "codemirror": "^6.0.2",
+    "iconv-lite": "^0.7.3",
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  }
+}

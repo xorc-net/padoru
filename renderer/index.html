@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
+    <title>Padoru</title>
+    <link rel="stylesheet" href="css/win7.css" />
+  </head>
+  <body>
+    <div id="menubar" role="menubar"></div>
+    <div id="editor-host"></div>
+    <div id="opening" class="hidden">Opening...</div>
+    <div id="status" class="hidden">
+      <span id="status-mode" class="hidden">-- Large File Mode --</span>
+      <span id="status-pos">Ln 1, Col 1</span>
+      <span class="grip"></span>
+    </div>
+    <div id="overlay" class="hidden"></div>
+    <div id="context" class="hidden"></div>
+    <script src="js/bundle.js"></script>
+  </body>
+</html>

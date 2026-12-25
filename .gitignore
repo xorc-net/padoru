@@ -1,0 +1,6 @@
+node_modules/
+dist/
+renderer/js/bundle.js
+*.log
+.DS_Store
+thumbs.db
