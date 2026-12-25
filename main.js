@@ -27,7 +27,7 @@ function appIconPath() {
 
 function getWorker() {
   if (worker) return worker;
-  const workerPath = path.join(__dirname, "workers", "io-search.js").replace("app.asar", "app.asar.unpacked");
+  const workerPath = path.join(__dirname, "workers", "io-search.bundle.js").replace("app.asar", "app.asar.unpacked");
   worker = new Worker(workerPath);
   worker.on("message", (msg) => {
     const wait = workerWait.get(msg.id);

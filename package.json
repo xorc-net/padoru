@@ -21,12 +21,14 @@
       "output": "dist"
     },
     "asarUnpack": [
-      "workers/**/*"
+      "workers/io-search.bundle.js"
     ],
+    "beforePack": "./scripts/before-pack.js",
+    "afterPack": "./scripts/after-pack.js",
     "files": [
       "main.js",
       "preload.js",
-      "workers/**/*",
+      "workers/io-search.bundle.js",
       "renderer/**/*",
       "assets/**/*",
       "renderer/icon.png",

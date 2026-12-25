@@ -1,6 +1,7 @@
 node_modules/
 dist/
 renderer/js/bundle.js
+workers/io-search.bundle.js
 *.log
 .DS_Store
 thumbs.db
